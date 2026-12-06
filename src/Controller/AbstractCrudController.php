@@ -103,6 +103,8 @@ abstract class AbstractCrudController implements CrudControllerInterface
 	const MAX_RESULTS_LIMIT_DEFAULT = 10;
 	const HARD_MAX_RESULTS_LIMIT = 100;
 
+	const COMPOSITE_IDENTIFIER = '_compositeId';
+
 	const COMPOSITE_IDENTIFIER_SEPARATOR = '-';
 
 	protected CrudContext|null $context = null;
@@ -1490,27 +1492,27 @@ abstract class AbstractCrudController implements CrudControllerInterface
 		Request $request,
 		EntityColumnViewGroupEnum|string|null $viewGroup = null
 	): array {
-		$sorting = $request->query->all('sort') ?: array_filter(
-			$request->getSession()->get(
-				$this->getAlias().'.sort',
-				[]
-			)
-		) ?: $this->getDefaultSort($request);
+		$sortingSessionKey = $this->getAlias().'.sort';
+		$defaultSort = $this->getDefaultSort($request);
 
+		$sorting = array_filter(
+			$request->query->all('sort') ?: ($request->hasSession() ? $request->getSession()->get($sortingSessionKey, []) : []),
+			'is_string'
+		) ?: $defaultSort;
 		$sorting = array_filter($sorting, fn($v) => in_array(Order::tryFrom(strtoupper($v)), Order::cases()));
-		$columns = array_reduce(
+
+		$enabledSortingColumns = array_reduce(
 			array_filter(
-				iterator_to_array($this->buildColumns($viewGroup)),
-				fn(array $c) => $c['column']->getSortable() !== false
+				iterator_to_array($this->buildColumns($viewGroup, includeIdentifier: true)),
+				fn(array $c) => $c['column']->getSortable() !== false || ($c['column']->isIdentifier() && $c['column']->getField() !== self::COMPOSITE_IDENTIFIER)
 			),
 			fn(array $c, array $item) => [...$c, $item['column']->getField() => $item],
 			[]
 		);
 
-		$sorting = array_intersect_key($sorting, $columns) + array_fill_keys(array_keys($columns), null);
-
+		$sorting = array_intersect_key($sorting, $enabledSortingColumns) + array_fill_keys(array_keys($enabledSortingColumns), null);
 		if ($request->hasSession()) {
-			$request->getSession()->set($this->getAlias().'.sort', $sorting);
+			$request->getSession()->set($sortingSessionKey, $sorting);
 		}
 
 		return $sorting;
@@ -1572,7 +1574,7 @@ abstract class AbstractCrudController implements CrudControllerInterface
 				false === $column->getSearchable() &&
 				false === $entityMetadata->hasField($fieldName) &&
 				false === $entityMetadata->hasAssociation($fieldName) &&
-				(!$entityMetadata->isIdentifierComposite && $fieldName !== 'compositeId')
+				(!$entityMetadata->isIdentifierComposite && $fieldName !== self::COMPOSITE_IDENTIFIER)
 			) {
 				return false;
 			}
@@ -1795,7 +1797,7 @@ abstract class AbstractCrudController implements CrudControllerInterface
 				}
 			}
 
-			if ($entityField === 'compositeId' && $this->getEntityClassMetadata()->isIdentifierComposite) {
+			if ($entityField === self::COMPOSITE_IDENTIFIER && $this->getEntityClassMetadata()->isIdentifierComposite) {
 				$query->addSelect(
 					sprintf(
 						'CONCAT(%s) as %s',
@@ -1925,7 +1927,7 @@ abstract class AbstractCrudController implements CrudControllerInterface
 		}
 
 		if ($this->getEntityClassMetadata()->isIdentifierComposite) {
-			return new Column('compositeId', group: false, searchable: false, identifier: true);
+			return new Column(self::COMPOSITE_IDENTIFIER, group: false, searchable: false, identifier: true);
 		} else {
 			return new Column(array_shift($identifiers), group: false, searchable: false, identifier: true);
 		}
