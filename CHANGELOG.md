@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1 — Unreleased
+
+- CRUD lists now use the configured default sort when no sort is supplied and
+  the session contains only empty sort values, or when there is no session.
+  Non-string sort values are ignored.
+- CRUD lists now support sorting by simple entity identifiers. The synthetic
+  column for composite identifiers is excluded from sorting.
+
 ## 2.1.0 — 2026-11-27
 
 - CRUD view responses now include an `action` array with the visible actions
