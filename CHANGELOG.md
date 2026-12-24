@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.1 — Unreleased
+## 2.1.1 — 2026-12-24
 
 - CRUD lists now use the configured default sort when no sort is supplied and
   the session contains only empty sort values, or when there is no session.
